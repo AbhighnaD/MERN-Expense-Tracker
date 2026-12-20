@@ -1,0 +1,185 @@
+const User = require("../models/User");
+const bcrypt = require("bcryptjs");
+const jwt = require("jsonwebtoken");
+
+// Generate JWT Token
+const generateToken = (userId) => {
+    return jwt.sign(
+        { userId },
+        process.env.JWT_SECRET,
+        { expiresIn: "1d" }
+    );
+};
+
+
+// Register User
+const registerUser = async (req, res) => {
+    try {
+        const { name, email, password } = req.body;
+
+        // Check required fields
+        if (!name || !email || !password) {
+            return res.status(400).json({
+                message: "All fields are required"
+            });
+        }
+
+        if (!name.trim()) {
+            return res.status(400).json({
+                message: "Name cannot be empty"
+            });
+        }
+
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            return res.status(400).json({
+                message: "Please enter a valid email address"
+            });
+        }
+
+        if (password.length < 6) {
+            return res.status(400).json({
+                message: "Password must contain at least 6 characters"
+            });
+        }
+
+        // Check whether user already exists
+        const existingUser = await User.findOne({
+            email: email.trim().toLowerCase()
+        });
+
+        if (existingUser) {
+            return res.status(409).json({
+                message: "User already exists"
+            });
+        }
+
+        // Hash password
+        const hashedPassword = await bcrypt.hash(password, 10);
+
+        // Create new user
+        const user = await User.create({
+            name: name.trim(),
+            email: email.trim().toLowerCase(),
+            password: hashedPassword
+        });
+
+        // Generate token
+        const token = generateToken(user._id);
+
+        res.status(201).json({
+            message: "Registration successful",
+            token,
+            user: {
+                id: user._id,
+                name: user.name,
+                email: user.email
+            }
+        });
+
+    } catch (error) {
+        if (error.code === 11000) {
+            return res.status(409).json({
+                message: "Email already registered"
+            });
+        }
+
+        console.error("Registration Error:", error);
+
+        res.status(500).json({
+            message: "Server error during registration"
+        });
+    }
+};
+
+
+// Login User
+const loginUser = async (req, res) => {
+    try {
+        const { email, password } = req.body;
+
+        if (!email || !password) {
+            return res.status(400).json({
+                message: "Email and password are required"
+            });
+        }
+
+        // Find user by email
+        const user = await User.findOne({
+            email: email.trim().toLowerCase()
+        }).select("+password");
+
+        if (!user) {
+            return res.status(401).json({
+                message: "Invalid email or password"
+            });
+        }
+
+        // Compare passwords
+        const isPasswordMatch = await bcrypt.compare(
+            password,
+            user.password
+        );
+
+        if (!isPasswordMatch) {
+            return res.status(401).json({
+                message: "Invalid email or password"
+            });
+        }
+
+        // Generate token
+        const token = generateToken(user._id);
+
+        res.status(200).json({
+            message: "Login successful",
+            token,
+            user: {
+                id: user._id,
+                name: user.name,
+                email: user.email
+            }
+        });
+
+    } catch (error) {
+        console.error("Login Error:", error);
+
+        res.status(500).json({
+            message: "Server error during login"
+        });
+    }
+};
+
+
+// Get Logged-in User
+const getMe = async (req, res) => {
+    try {
+        const user = await User.findById(req.userId);
+
+        if (!user) {
+            return res.status(404).json({
+                message: "User not found"
+            });
+        }
+
+        res.status(200).json({
+            user: {
+                id: user._id,
+                name: user.name,
+                email: user.email
+            }
+        });
+
+    } catch (error) {
+        console.error("Get User Error:", error);
+
+        res.status(500).json({
+            message: "Unable to fetch user details"
+        });
+    }
+};
+
+
+module.exports = {
+    registerUser,
+    loginUser,
+    getMe
+};
